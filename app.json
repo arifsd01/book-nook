@@ -1,0 +1,29 @@
+{
+  "expo": {
+    "name": "Book Nook",
+    "slug": "book-nook",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "icon": "./assets/icon.png",
+    "splash": {
+      "image": "./assets/splash.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#F6B8C6"
+    },
+    "ios": {
+      "supportsTablet": false
+    },
+    "web": {
+      "bundler": "metro",
+      "favicon": "./assets/icon.png",
+      "name": "Book Nook",
+      "shortName": "Book Nook",
+      "backgroundColor": "#F6B8C6",
+      "themeColor": "#F6B8C6"
+    },
+    "plugins": [
+      "expo-status-bar"
+    ]
+  }
+}
