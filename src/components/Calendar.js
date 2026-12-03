@@ -1,12 +1,12 @@
-import React, { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useRef, useState } from 'react';
+import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Button } from './ui';
 import { colors, radius } from '../config/theme';
 import { strings } from '../config/strings';
 import { todayKey } from '../utils/dates';
 
-const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
-const DOW = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'];
+const MONTHS = strings.months;
+const DOW = strings.dow;
 const pad = (n) => String(n).padStart(2, '0');
 
 // Basit takvim: güne dokununca seçer. value ve çıktı 'YYYY-AA-GG' biçimindedir.
@@ -21,7 +21,7 @@ export default function Calendar({ title, value, min, max, onPick, onClose }) {
   const dim = new Date(y, m + 1, 0).getDate();
   const cells = Array(offset).fill(null);
   for (let d = 1; d <= dim; d++) cells.push(d);
-  while (cells.length % 7) cells.push(null);
+  while (cells.length < 42) cells.push(null); // her ay 6 satır: ay değişince kart boyutu sabit kalır
 
   const maxD = max ? new Date(max + 'T00:00:00') : null;
   const maxFirst = maxD ? new Date(maxD.getFullYear(), maxD.getMonth(), 1) : null;
@@ -29,12 +29,29 @@ export default function Calendar({ title, value, min, max, onPick, onClose }) {
   const minD = min ? new Date(min + 'T00:00:00') : null;
   const minFirst = minD ? new Date(minD.getFullYear(), minD.getMonth(), 1) : null;
   const atMin = !!minFirst && y === minFirst.getFullYear() && m === minFirst.getMonth();
+  const fade = useRef(new Animated.Value(1)).current;
+  const slide = useRef(new Animated.Value(0)).current;
   const go = (dm) => {
     let t = new Date(y, m + dm, 1);
     if (maxFirst && t > maxFirst) t = maxFirst; // sınırın ötesindeki aya geçilmez
     if (minFirst && t < minFirst) t = minFirst;
-    setY(t.getFullYear());
-    setM(t.getMonth());
+    const ny = t.getFullYear();
+    const nm = t.getMonth();
+    if (ny === y && nm === m) return;
+    // ay değişimi: eski ay kayıp solar, yeni ay yönüne göre kayarak gelir
+    const dir = dm > 0 ? 1 : -1;
+    Animated.parallel([
+      Animated.timing(fade, { toValue: 0, duration: 130, useNativeDriver: false }),
+      Animated.timing(slide, { toValue: -dir * 16, duration: 130, useNativeDriver: false }),
+    ]).start(() => {
+      setY(ny);
+      setM(nm);
+      slide.setValue(dir * 16);
+      Animated.parallel([
+        Animated.timing(fade, { toValue: 1, duration: 200, useNativeDriver: false }),
+        Animated.timing(slide, { toValue: 0, duration: 200, useNativeDriver: false }),
+      ]).start();
+    });
   };
   const iso = (d) => `${y}-${pad(m + 1)}-${pad(d)}`;
   const today = todayKey();
@@ -50,7 +67,7 @@ export default function Calendar({ title, value, min, max, onPick, onClose }) {
         <Pressable disabled={atMax} onPress={() => go(12)} style={[s.navBtn, atMax && { opacity: 0.3 }]}><Text style={s.navText}>»</Text></Pressable>
       </View>
 
-      <View style={s.grid}>
+      <Animated.View style={[s.grid, { opacity: fade, transform: [{ translateX: slide }] }]}>
         {DOW.map((d) => (
           <View key={d} style={s.cell}><Text style={s.dow}>{d}</Text></View>
         ))}
@@ -67,7 +84,7 @@ export default function Calendar({ title, value, min, max, onPick, onClose }) {
             </Pressable>
           );
         })}
-      </View>
+      </Animated.View>
 
       <View style={s.actions}>
         <Button small tone="soft" label={strings.clearDate} onPress={() => onPick(null)} style={{ flex: 1 }} />
@@ -90,5 +107,5 @@ const s = StyleSheet.create({
   today: { borderWidth: 2, borderColor: colors.primary },
   dayOn: { backgroundColor: colors.primary, borderColor: colors.primary },
   dayText: { fontSize: 14, fontWeight: '800', color: colors.ink },
-  actions: { flexDirection: 'row', gap: 10, marginTop: 14 },
+  actions: { flexDirection: 'row', gap: 10, marginTop: 6 },
 });

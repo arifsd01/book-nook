@@ -19,8 +19,6 @@ export function dailyPages(books) {
       const n = Math.max(0, end - ds[k]);
       if (n) map[k] = (map[k] || 0) + n;
     });
-    // elle eklenen geçmiş günler (deneme aracı)
-    for (const [k, n] of Object.entries(b.extra || {})) map[k] = (map[k] || 0) + n;
   }
   return map;
 }
@@ -53,4 +51,19 @@ export function computeStats(books) {
     today: books.reduce((a, b) => a + pagesToday(b), 0),
     avgDays,
   };
+}
+
+// Hangi gün hangi kitaptan kaç sayfa: { 'YYYY-AA-GG': [{ id, title, color, pages }] }
+export function dailyByBook(books) {
+  const out = {};
+  for (const b of books) {
+    const ds = b.dayStart || {};
+    const keys = Object.keys(ds).sort();
+    keys.forEach((k, i) => {
+      const end = i < keys.length - 1 ? ds[keys[i + 1]] : b.currentPage || 0;
+      const n = Math.max(0, end - ds[k]);
+      if (n) (out[k] = out[k] || []).push({ id: b.id, title: b.title, color: b.color, pages: n });
+    });
+  }
+  return out;
 }

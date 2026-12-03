@@ -8,11 +8,19 @@ import { strings } from '../config/strings';
 import { spineWidth } from '../utils/shelves';
 import { shade } from '../utils/color';
 import { bookDays } from '../utils/stats';
+import { useStore } from '../store';
 
 // Kitap bitince: kapak kapanır → küçülüp sırt olur → rafa yerleşir → tebrikler.
 // Hem "kitap bitti" hem "kitap eklendi" sahnesi için kullanılır; yazıları dışarıdan verilebilir.
-export default function FinishScene({ book, onDone, title = strings.congrats, text = strings.congratsText, btn = strings.congratsBtn, meta }) {
+// inline: true → Modal yerine bulunduğu ekranın üstünde açılır (ekleme sonrası gecikmesiz gelsin diye)
+export default function FinishScene({ book, onDone, title = strings.congrats, text = strings.congratsText, btn = strings.congratsBtn, meta, inline, delay = 350 }) {
   const { width: sw, height: sh } = useWindowDimensions();
+  const { setHideTabs } = useStore();
+  // sahne açıkken alt menü görünmez, tek çıkış butona basmak
+  useEffect(() => {
+    setHideTabs(true);
+    return () => setHideTabs(false);
+  }, []);
   const W = Math.min(200, Math.floor((sw - 24) / 2));
   const H = Math.round(W * 1.55);
   const SW = spineWidth(book.pages);
@@ -29,11 +37,15 @@ export default function FinishScene({ book, onDone, title = strings.congrats, te
   const slotX = boardL + 16 + fillers.reduce((a, f) => a + f.w + 3, 0);
 
   const t = useRef(new Animated.Value(0)).current; // kapak → sırt, rafa iniş
+  const fadeIn = useRef(new Animated.Value(inline ? 0 : 1)).current; // ekran yumuşakça belirir
   const c = useRef(new Animated.Value(0)).current; // tebrik yazısı + yıldızlar
+  const out = useRef(new Animated.Value(1)).current; // kapanırken sahne yumuşakça solar
+  const closeScene = () => Animated.timing(out, { toValue: 0, duration: 380, easing: Easing.inOut(Easing.cubic), useNativeDriver: false }).start(() => onDone && onDone());
 
   useEffect(() => {
+    if (inline) Animated.timing(fadeIn, { toValue: 1, duration: 320, useNativeDriver: false }).start();
     Animated.sequence([
-      Animated.delay(350),
+      Animated.delay(delay),
       Animated.timing(t, { toValue: 1, duration: 1400, easing: Easing.inOut(Easing.cubic), useNativeDriver: false }),
       Animated.spring(c, { toValue: 1, friction: 5, tension: 80, useNativeDriver: false }),
     ]).start();
@@ -52,9 +64,11 @@ export default function FinishScene({ book, onDone, title = strings.congrats, te
   const sparkles = Array.from({ length: 8 }, (_, i) => (i / 8) * Math.PI * 2);
   const days = bookDays(book);
 
-  return (
-    <Modal visible animationType="fade" statusBarTranslucent onRequestClose={onDone}>
-      <View style={s.root}>
+  const avgPerDay = days ? Math.round(book.pages / days) : 0;
+  const metaText = meta === undefined ? (days ? `${days} günde bitirdin • Günde ortalama ${avgPerDay} sayfa` : null) : meta;
+
+  const content = (
+      <Animated.View style={[s.root, { opacity: out }]}>
         {/* raf */}
         <View style={[s.board, { left: boardL, width: boardW, top: boardTop }]} />
         {fillers.map((f, i) => {
@@ -114,12 +128,16 @@ export default function FinishScene({ book, onDone, title = strings.congrats, te
         <Animated.View style={[s.text, { top: boardTop + 56, opacity: c, transform: [{ scale: c.interpolate({ inputRange: [0, 1], outputRange: [0.8, 1] }) }] }]}>
           <Text style={s.congrats}>{title}</Text>
           <Text style={s.sub}>“{book.title}” {text}</Text>
-          <Text style={s.meta}>
-            {meta !== undefined ? meta : `${book.pages} ${strings.pagesUnit}${days ? ` • ${days} ${strings.daysUnit}` : ''}`}
-          </Text>
-          <Button label={btn} tone="primary" icon="check" onPress={onDone} style={{ marginTop: 22, alignSelf: 'stretch' }} />
+          {metaText ? <Text style={s.meta}>{metaText}</Text> : null}
+          <Button label={btn} tone="primary" onPress={closeScene} style={{ marginTop: 22, alignSelf: 'stretch' }} />
         </Animated.View>
-      </View>
+      </Animated.View>
+  );
+
+  if (inline) return <Animated.View style={[StyleSheet.absoluteFill, { opacity: fadeIn }]}>{content}</Animated.View>;
+  return (
+    <Modal visible animationType="fade" statusBarTranslucent onRequestClose={closeScene}>
+      {content}
     </Modal>
   );
 }
@@ -135,5 +153,5 @@ const s = StyleSheet.create({
   text: { position: 'absolute', left: 28, right: 28, alignItems: 'center' },
   congrats: { fontSize: 38, fontWeight: '900', color: colors.ink },
   sub: { fontSize: 16, fontWeight: '700', color: colors.inkSoft, textAlign: 'center', marginTop: 8 },
-  meta: { fontSize: 14, fontWeight: '800', color: colors.primary, marginTop: 10 },
+  meta: { fontSize: 14, fontWeight: '800', color: colors.primary, marginTop: 10, textAlign: 'center' },
 });

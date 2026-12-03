@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Animated,
-  KeyboardAvoidingView,
+  Easing,
+  Keyboard,
   Modal,
   Platform,
   Pressable,
@@ -9,6 +10,7 @@ import {
   StyleSheet,
   Text,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import Calendar from './Calendar';
 import Icon from './Icon';
@@ -17,6 +19,8 @@ import { bookPalette, colors, radius } from '../config/theme';
 import { STATUSES } from '../config/settings';
 import { strings } from '../config/strings';
 import { fmt, todayKey } from '../utils/dates';
+
+const NOCH = 'Değişiklik yapmadınız.'; // sayfa düzenlemedeki mesajla aynı yazı ve renk
 
 // Hem "Kitap Ekle" hem "Kitabı Düzenle" için ortak, ortada duran sade form.
 // inline: true → Modal açmadan, bulunduğu ekranın üstünde katman olarak açılır (açık kitabın üstünde kullanılır).
@@ -29,9 +33,46 @@ export default function BookForm({ visible, book, onSave, onDelete, onClose, inl
   const [start, setStart] = useState(null);
   const [end, setEnd] = useState(null);
   const [color, setColor] = useState(bookPalette[0]);
+  const [rowW, setRowW] = useState(0); // tarih satırının genişliği
+  const boxW = rowW ? (rowW - 10) / 2 : 0;
+  const boxStyle = rowW ? { flex: 0, width: boxW } : null; // iki tarih kutusu hep aynı genişlikte
+  const showDates = editing ? status !== 'later' : status === 'read';
+  const dAnim = useRef(new Animated.Value(0)).current; // tarih bölümü aşağı doğru uzar
+  const [dH, setDH] = useState(0);
+  const eAnim = useRef(new Animated.Value(0)).current; // bitiş tarihi kutusu yana doğru açılır
+  useEffect(() => {
+    Animated.timing(eAnim, { toValue: status === 'read' ? 1 : 0, duration: 280, useNativeDriver: false }).start();
+  }, [status]);
+  useEffect(() => {
+    Animated.timing(dAnim, { toValue: showDates ? 1 : 0, duration: 280, useNativeDriver: false }).start();
+  }, [showDates]);
+  const kb = useRef(new Animated.Value(0)).current; // klavye açılınca kartın yukarı kayması
+  const cardH = useRef(0);
+  const { height: winH } = useWindowDimensions();
+  useEffect(() => {
+    const ease = Easing.bezier(0.38, 0.7, 0.125, 1);
+    const ios = Platform.OS === 'ios';
+    const show = Keyboard.addListener(ios ? 'keyboardWillShow' : 'keyboardDidShow', (e) => {
+      const overlap = (winH + cardH.current) / 2 - (winH - e.endCoordinates.height) + 16;
+      const maxUp = Math.max(0, (winH - cardH.current) / 2 - 50);
+      Animated.timing(kb, { toValue: -Math.min(Math.max(0, overlap), maxUp), duration: e.duration || 250, easing: ease, useNativeDriver: false }).start();
+    });
+    const hide = Keyboard.addListener(ios ? 'keyboardWillHide' : 'keyboardDidHide', (e) => {
+      Animated.timing(kb, { toValue: 0, duration: e.duration || 250, easing: ease, useNativeDriver: false }).start();
+    });
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, [winH]);
   const [picking, setPicking] = useState(null); // 'start' | 'end' | null
-  const [confirming, setConfirming] = useState(false);
+  const [confirming, setConfirming] = useState(false); // false | 'delete' | 'save'
+  const pending = useRef(null); // onaylanınca kaydedilecek veri
+  const [changeText, setChangeText] = useState('');
   const [err, setErr] = useState('');
+  const { width: sw } = useWindowDimensions();
+  // Kart, açık kitapla aynı genişlikte olsun (kitap = 2 × W)
+  const CW = 2 * Math.min(200, Math.floor((sw - 24) / 2));
   const anim = useRef(new Animated.Value(0)).current;
   const cAnim = useRef(new Animated.Value(0)).current; // "emin misin" penceresi
   const pAnim = useRef(new Animated.Value(0)).current; // takvim penceresi
@@ -57,22 +98,45 @@ export default function BookForm({ visible, book, onSave, onDelete, onClose, inl
     setStart(book ? book.startDate : null);
     setEnd(book ? book.endDate : null);
     setColor(book ? book.color : bookPalette[0]);
+    dAnim.setValue(book && book.status !== 'later' ? 1 : 0);
+    eAnim.setValue(book && book.status === 'read' ? 1 : 0);
     setPicking(null);
     setConfirming(false);
     setErr('');
   }, [visible, book]);
+
 
   const submit = () => {
     const p = parseInt(pages, 10);
     if (!title.trim()) return setErr(strings.errTitle);
     if (!p || p < 1) return setErr(strings.errPages);
     const data = { title, author, pages: p, status };
+    if (!editing && status === 'read') {
+      if (start && end && end < start) return setErr(strings.errRange);
+      Object.assign(data, { startDate: start, endDate: end });
+    }
     if (editing) {
       if (start && end && end < start) return setErr(strings.errRange);
       Object.assign(data, { startDate: start, endDate: end, color });
       if (book.status === 'read' && status !== 'read') data.currentPage = 0;
     }
-    leave(() => onSave(data));
+    // ekleme: bekletmeden kaydet (kutlama sahnesi hemen gelsin)
+    if (!editing) return onSave(data);
+    // düzenleme: neyin değiştiğini bul; değişiklik yoksa uyar, varsa onay iste
+    const ch = [];
+    if (data.title.trim() !== book.title) ch.push('kitap adı');
+    if ((data.author || '') !== (book.author || '')) ch.push('yazar');
+    if (data.pages !== book.pages) ch.push('sayfa sayısı');
+    if (data.status !== book.status) ch.push('durum');
+    if ((data.startDate || null) !== (book.startDate || null)) ch.push('başlangıç tarihi');
+    if ((data.endDate || null) !== (book.endDate || null)) ch.push('bitiş tarihi');
+    if (data.color !== book.color) ch.push('kapak rengi');
+    if (!ch.length) return setErr(NOCH);
+    const q = ch.map((c) => `“${c}”`);
+    const list = q.length === 1 ? q[0] : `${q.slice(0, -1).join(', ')} ve ${q[q.length - 1]}`;
+    pending.current = data;
+    setChangeText(`${list} değişikliği yaptınız.`);
+    setConfirming('save');
   };
 
   // "Emin misin?" penceresi: formun ÜSTÜNDE animasyonla açılır, form yerinde kalır
@@ -83,6 +147,11 @@ export default function BookForm({ visible, book, onSave, onDelete, onClose, inl
   }, [confirming]);
   const closeConfirm = () =>
     Animated.timing(cAnim, { toValue: 0, duration: 170, useNativeDriver: false }).start(() => setConfirming(false));
+  const confirmSave = () =>
+    Animated.parallel([
+      Animated.timing(cAnim, { toValue: 0, duration: 180, useNativeDriver: false }),
+      Animated.timing(anim, { toValue: 0, duration: 180, useNativeDriver: false }),
+    ]).start(() => onSave(pending.current));
   const confirmYes = () =>
     Animated.parallel([
       Animated.timing(cAnim, { toValue: 0, duration: 180, useNativeDriver: false }),
@@ -112,14 +181,11 @@ export default function BookForm({ visible, book, onSave, onDelete, onClose, inl
   const lift = anim.interpolate({ inputRange: [0, 1], outputRange: [18, 0] });
 
   const content = (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      style={s.root}
-    >
+    <View style={s.root}>
       <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: inline ? 'transparent' : colors.overlay, opacity: fade }]}>
         <Pressable style={StyleSheet.absoluteFill} onPress={() => leave(onClose)} />
       </Animated.View>
-      <Animated.View style={[s.card, { opacity: fade, transform: [{ translateY: lift }, { scale }] }]}>
+      <Animated.View onLayout={(e) => (cardH.current = e.nativeEvent.layout.height)} style={[s.card, { width: CW, opacity: fade, transform: [{ translateY: kb }, { translateY: lift }, { scale }] }]}>
             <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
               <Text style={s.heading}>{editing ? strings.editBook : strings.addBook}</Text>
 
@@ -139,14 +205,26 @@ export default function BookForm({ visible, book, onSave, onDelete, onClose, inl
                 })}
               </View>
 
-              {editing && status !== 'later' ? (
-                <View style={s.dates}>
-                  <DateBox label={strings.fStart} value={start} onPress={() => setPicking('start')} />
-                  {status === 'read' ? (
-                    <DateBox label={strings.fEnd} value={end} onPress={() => setPicking('end')} />
-                  ) : null}
+              <Animated.View
+                pointerEvents={showDates ? 'auto' : 'none'}
+                style={{ height: dH ? dAnim.interpolate({ inputRange: [0, 1], outputRange: [0, dH] }) : 0, opacity: dAnim, overflow: 'hidden' }}
+              >
+                <View style={{ position: 'absolute', left: 0, right: 0, top: 0 }} onLayout={(e) => setDH(Math.round(e.nativeEvent.layout.height))}>
+                  <View style={s.dates} onLayout={(e) => setRowW(e.nativeEvent.layout.width)}>
+                    <DateBox label={strings.fStart} value={start} onPress={() => setPicking('start')} style={boxStyle} />
+                    <Animated.View
+                      style={{
+                        width: eAnim.interpolate({ inputRange: [0, 1], outputRange: [0, boxW] }),
+                        marginLeft: eAnim.interpolate({ inputRange: [0, 1], outputRange: [0, 10] }),
+                        opacity: eAnim,
+                        overflow: 'hidden',
+                      }}
+                    >
+                      <DateBox label={strings.fEnd} value={end} onPress={() => setPicking('end')} style={{ flex: 0, width: boxW }} />
+                    </Animated.View>
+                  </View>
                 </View>
-              ) : null}
+              </Animated.View>
 
               {editing ? (
                 <View style={s.swatches}>
@@ -159,18 +237,18 @@ export default function BookForm({ visible, book, onSave, onDelete, onClose, inl
               {err ? <Text style={s.err}>{err}</Text> : null}
 
               <View style={s.actions}>
-                <Button label={strings.cancel} tone="soft" onPress={() => leave(onClose)} style={{ flex: 1 }} />
-                <Button label={strings.save} tone="primary" icon="check" onPress={submit} style={{ flex: 1.4 }} />
+                <Button label={strings.cancel} tone="no" onPress={() => leave(onClose)} style={{ flex: 1 }} />
+                <Button label={strings.save} tone="yes" onPress={submit} style={{ flex: 1 }} />
               </View>
               {editing ? (
-                <Pressable onPress={() => setConfirming(true)} style={s.del}>
+                <Pressable onPress={() => setConfirming('delete')} style={s.del}>
                   <Text style={s.delText}>{strings.remove}</Text>
                 </Pressable>
               ) : null}
             </ScrollView>
         {picking ? (
           <View style={[StyleSheet.absoluteFill, { borderRadius: radius.xl, overflow: 'hidden' }]}>
-            <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(75,63,92,0.38)', opacity: pFade }]}>
+            <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: colors.scrim, opacity: pFade }]}>
               <Pressable style={StyleSheet.absoluteFill} onPress={() => closePick()} />
             </Animated.View>
             <View style={s.confirmWrap} pointerEvents="box-none">
@@ -189,24 +267,37 @@ export default function BookForm({ visible, book, onSave, onDelete, onClose, inl
         ) : null}
         {confirming ? (
           <View style={[StyleSheet.absoluteFill, { borderRadius: radius.xl, overflow: 'hidden' }]}>
-            <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(75,63,92,0.38)', opacity: cFade }]}>
+            <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: colors.scrim, opacity: cFade }]}>
               <Pressable style={StyleSheet.absoluteFill} onPress={closeConfirm} />
             </Animated.View>
             <View style={s.confirmWrap} pointerEvents="box-none">
               <Animated.View style={[s.confirmCard, { opacity: cFade, transform: [{ translateY: cLift }, { scale: cScale }] }]}>
-                <Text style={s.heading}>{strings.confirmTitle}</Text>
-                <Text style={s.confirmText}>“{book && book.title}” {strings.confirmText}</Text>
-                <View style={s.actions}>
-                  <Button label={strings.confirmNo} tone="soft" onPress={closeConfirm} style={{ flex: 1 }} />
-                  <Button label={strings.confirmYes} tone="danger" icon="trash" onPress={confirmYes} style={{ flex: 1.4 }} />
-                </View>
+                {confirming === 'save' ? (
+                  <>
+                    <Text style={s.heading}>Değişiklikler kaydedilsin mi?</Text>
+                    <Text style={s.confirmText}>{changeText}</Text>
+                    <View style={s.actions}>
+                      <Button label="Vazgeç" tone="no" onPress={closeConfirm} style={{ flex: 1 }} />
+                      <Button label="Kaydet" tone="yes" onPress={confirmSave} style={{ flex: 1 }} />
+                    </View>
+                  </>
+                ) : (
+                  <>
+                    <Text style={s.heading}>{strings.confirmTitle}</Text>
+                    <Text style={s.confirmText}>“{book && book.title}” {strings.confirmText}</Text>
+                    <View style={s.actions}>
+                      <Button label={strings.confirmNo} tone="no" onPress={closeConfirm} style={{ flex: 1 }} />
+                      <Button label={strings.confirmYes} tone="danger" icon="trash" onPress={confirmYes} style={{ flex: 1 }} />
+                    </View>
+                  </>
+                )}
               </Animated.View>
             </View>
           </View>
         ) : null}
       </Animated.View>
 
-    </KeyboardAvoidingView>
+    </View>
   );
 
   if (inline) return visible ? <View style={StyleSheet.absoluteFill}>{content}</View> : null;
@@ -217,9 +308,9 @@ export default function BookForm({ visible, book, onSave, onDelete, onClose, inl
   );
 }
 
-function DateBox({ label, value, onPress }) {
+function DateBox({ label, value, onPress, style }) {
   return (
-    <Pressable onPress={onPress} style={s.dateBox}>
+    <Pressable onPress={onPress} style={[s.dateBox, style]}>
       <Text style={s.dateLabel}>{label}</Text>
       <Text style={[s.dateValue, !value && { color: colors.inkSoft }]}>{value ? fmt(value) : strings.pickDate}</Text>
     </Pressable>
@@ -227,7 +318,8 @@ function DateBox({ label, value, onPress }) {
 }
 
 const s = StyleSheet.create({
-  root: { flex: 1, justifyContent: 'center', padding: 20 },
+  noChange: { fontSize: 13, fontWeight: '700', color: '#C0504D', marginTop: 4, marginBottom: 8 },
+  root: { flex: 1, justifyContent: 'center', alignItems: 'center', paddingVertical: 20 },
   card: {
     backgroundColor: colors.surface,
     borderRadius: radius.xl,
@@ -253,10 +345,10 @@ const s = StyleSheet.create({
   },
   statusOn: { backgroundColor: colors.primarySoft, borderColor: colors.primary },
   statusText: { fontSize: 12, fontWeight: '800', color: colors.inkSoft, maxWidth: '100%' },
-  dates: { flexDirection: 'row', gap: 10, marginTop: 14 },
-  dateBox: { flex: 1, backgroundColor: colors.bg, borderRadius: radius.md, borderWidth: 2, borderColor: colors.line, paddingVertical: 8, paddingHorizontal: 14 },
-  dateLabel: { fontSize: 11, fontWeight: '800', color: colors.inkSoft },
-  dateValue: { fontSize: 15, fontWeight: '800', color: colors.ink, marginTop: 2 },
+  dates: { flexDirection: 'row', justifyContent: 'center', marginTop: 14 },
+  dateBox: { flex: 1, backgroundColor: colors.bg, borderRadius: radius.md, borderWidth: 2, borderColor: colors.line, paddingVertical: 8, paddingHorizontal: 14, alignItems: 'center', justifyContent: 'center' },
+  dateLabel: { textAlign: 'center', fontSize: 11, fontWeight: '800', color: colors.inkSoft },
+  dateValue: { textAlign: 'center', fontSize: 15, fontWeight: '800', color: colors.ink, marginTop: 2 },
   swatches: { flexDirection: 'row', gap: 5, marginTop: 14 },
   swatch: { flex: 1, aspectRatio: 1, borderRadius: 99, borderWidth: 2.5, borderColor: 'transparent' },
   swatchOn: { borderColor: colors.ink },
@@ -265,6 +357,6 @@ const s = StyleSheet.create({
   confirmText: { fontSize: 15, fontWeight: '700', color: colors.inkSoft, lineHeight: 22 },
   err: { color: colors.danger, fontWeight: '700', marginTop: 12 },
   actions: { flexDirection: 'row', gap: 10, marginTop: 18 },
-  del: { alignItems: 'center', paddingTop: 14 },
-  delText: { color: colors.danger, fontWeight: '800', fontSize: 13 },
+  del: { alignSelf: 'center', marginTop: 14, backgroundColor: colors.danger, borderRadius: 99, paddingVertical: 7, paddingHorizontal: 16 }, // "Evet, sil" butonuyla aynı renk
+  delText: { color: colors.ink, fontWeight: '800', fontSize: 13 },
 });

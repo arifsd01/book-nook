@@ -12,7 +12,7 @@
       "backgroundColor": "#F6B8C6"
     },
     "ios": {
-      "supportsTablet": false
+      "supportsTablet": false, "bundleIdentifier": "com.arif.booknook"
     },
     "web": {
       "bundler": "metro",

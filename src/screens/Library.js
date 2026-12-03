@@ -7,14 +7,13 @@ import BookOpen from '../components/BookOpen';
 import BookForm from '../components/BookForm';
 import DeleteScene from '../components/DeleteScene';
 import FinishScene from '../components/FinishScene';
-import { DetailRight, LeftPage } from '../components/BookPages';
+import { DetailRight, LeftPage, NotesCtx, NotesPage, useNotes } from '../components/BookPages';
 import { RoundButton } from '../components/ui';
-import { colors, fontSize, radius } from '../config/theme';
+import { colors, fontSize } from '../config/theme';
 import { strings } from '../config/strings';
-import { computeStats } from '../utils/stats';
 
 export default function Library() {
-  const { books, addBook, updateBook, deleteBook } = useStore();
+  const { books, addBook, updateBook, deleteBook, nav } = useStore();
   const insets = useSafeAreaInsets();
   const [adding, setAdding] = useState(false);
   const [sel, setSel] = useState(null);       // { id, origin }
@@ -23,7 +22,6 @@ export default function Library() {
   const [trash, setTrash] = useState(null);   // çöp kutusu sahnesindeki kitap
   const [hideBook, setHideBook] = useState(false);
   const [added, setAdded] = useState(null);   // yeni eklenen kitap sahnesi
-  const stats = computeStats(books);
 
   // çöp kutusu sahnesi bitti: perde kaybolur, kitap kitaplıktan silinir
   const finishDelete = (b) => {
@@ -38,25 +36,37 @@ export default function Library() {
     });
   };
   const selected = sel ? books.find((b) => b.id === sel.id) : null;
+  const notes = useNotes(selected);
+  // açılımlar: 1) bilgi sayfaları  2...) puan + notlar (yazı uzadıkça yeni açılım eklenir)
+  const spreads = selected
+    ? [{ left: <LeftPage book={selected} />, right: <DetailRight book={selected} /> }].concat(
+        Array.from({ length: notes.count / 2 }, (_, k) => ({
+          left: <NotesPage key={`n${2 * k}`} p={2 * k} book={selected} />,
+          right: <NotesPage key={`n${2 * k + 1}`} p={2 * k + 1} book={selected} />,
+        }))
+      )
+    : null;
 
   return (
     <View style={{ flex: 1 }}>
+      {notes.mirror}
       <ScrollView contentContainerStyle={{ paddingTop: insets.top + 14, paddingBottom: 130 }} showsVerticalScrollIndicator={false}>
         <View style={s.header}>
           <Text style={s.title}>{strings.libraryTitle}</Text>
           <RoundButton icon="plus" size={48} onPress={() => setAdding(true)} />
         </View>
 
-        <Bookcase books={books} onBookPress={(b, origin) => setSel({ id: b.id, origin })} />
-
-        <View style={s.stats}>
-          <Stat value={stats.total} label={strings.statBooks} bg={colors.primarySoft} />
-          <Stat value={stats.totalPages} label={strings.statPages} bg={colors.mint} />
-          <Stat value={stats.reading} label={strings.statReading} bg={colors.lavender} />
-        </View>
+        <Bookcase
+          books={books}
+          onEdge={(d) => nav.current && nav.current(d)}
+          onBookPress={(b, origin) => {
+            setSel({ id: b.id, origin });
+          }}
+        />
       </ScrollView>
 
       {selected ? (
+        <NotesCtx.Provider value={notes.ctx}>
         <BookOpen
           key={selected.id}
           book={selected}
@@ -65,8 +75,10 @@ export default function Library() {
           closeRequest={delReq}
           hideBook={hideBook}
           onGear={() => setEditing(selected)}
-          left={() => <LeftPage book={selected} />}
-          right={() => <DetailRight book={selected} />}
+          spreads={spreads}
+          flipTo={notes.flip}
+          onFlipSettled={notes.ctx.settled}
+          onCloseStart={notes.ctx.stop}
           overlay={
             editing ? (
               // ayar formu, açık kitabın ÜSTÜNDE katman olarak açılır; kitap hiç kapanmaz (perde arkasındaki pencere gibi)
@@ -96,25 +108,28 @@ export default function Library() {
             ) : null
           }
         />
+        </NotesCtx.Provider>
       ) : null}
 
       <BookForm
         visible={adding}
         onClose={() => setAdding(false)}
         onSave={(d) => {
+          // form kapanırken aynı anda kutlama sahnesi açılır → arada kitaplık görünmez
           const b = addBook(d);
           setAdding(false);
-          // form kapanırken sahne hemen açılmasın (iOS'ta iki pencere çakışmasın)
-          setTimeout(() => setAdded(b), 250);
+          setAdded(b);
         }}
       />
       {added ? (
         <FinishScene
+          inline
+          delay={160}
           book={added}
           title={strings.addedTitle}
           text={strings.addedText}
           btn={strings.addedBtn}
-          meta={`${added.pages} ${strings.pagesUnit}`}
+          meta={null}
           onDone={() => setAdded(null)}
         />
       ) : null}
@@ -122,20 +137,9 @@ export default function Library() {
   );
 }
 
-function Stat({ value, label, bg }) {
-  return (
-    <View style={[s.stat, { backgroundColor: bg }]}>
-      <Text style={s.statNum}>{value}</Text>
-      <Text style={s.statLabel}>{label}</Text>
-    </View>
-  );
-}
-
 const s = StyleSheet.create({
+  leftStrip: { position: 'absolute', left: -6, top: 0, bottom: 0, width: 20, zIndex: 10 },
+  grip: { position: 'absolute', left: 3, top: '50%', marginTop: -22, width: 5, height: 44, borderRadius: 3, backgroundColor: colors.line },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 24, marginBottom: 18 },
   title: { fontSize: fontSize.title, fontWeight: '900', color: colors.ink },
-  stats: { flexDirection: 'row', gap: 10, paddingHorizontal: 24, marginTop: 22 },
-  stat: { flex: 1, borderRadius: radius.lg, paddingVertical: 14, alignItems: 'center' },
-  statNum: { fontSize: 24, fontWeight: '900', color: colors.ink },
-  statLabel: { fontSize: 12, fontWeight: '800', color: colors.ink, opacity: 0.65, marginTop: 2 },
 });

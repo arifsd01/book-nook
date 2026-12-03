@@ -2,6 +2,7 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { colors, radius, fontSize } from '../config/theme';
 import Icon from './Icon';
+import { shade } from '../utils/color';
 
 const TONES = {
   primary: colors.primary,
@@ -9,6 +10,10 @@ const TONES = {
   soft: colors.primarySoft,
   lavender: colors.lavender,
   danger: colors.danger,
+  no: colors.actionNo,
+  yes: colors.actionYes,
+  info: colors.actionInfo,
+  warn: colors.actionWarn,
 };
 
 export function Button({ label, onPress, tone = 'primary', icon, style, disabled, small }) {
@@ -42,9 +47,9 @@ export function RoundButton({ icon, onPress, size = 44, bg = colors.primary, ico
   );
 }
 
-export function Chip({ label, active, onPress, icon }) {
+export function Chip({ label, active, onPress, icon, activeColor }) {
   return (
-    <Pressable onPress={onPress} style={[s.chip, active && s.chipActive]}>
+    <Pressable onPress={onPress} style={[s.chip, active && s.chipActive, active && activeColor && { backgroundColor: activeColor, borderColor: shade(activeColor, -0.14) }]}>
       {icon ? <Icon name={icon} size={14} color={colors.ink} filled={active} /> : null}
       <Text style={[s.chipText, active && { color: colors.ink }]}>{label}</Text>
     </Pressable>
@@ -64,10 +69,10 @@ export function Field({ label, style, ...props }) {
   );
 }
 
-export function ProgressBar({ value, color = colors.primary }) {
+export function ProgressBar({ value, color = colors.primary, outlined }) {
   return (
-    <View style={s.barBg}>
-      <View style={[s.barFill, { width: `${Math.max(0, Math.min(1, value)) * 100}%`, backgroundColor: color }]} />
+    <View style={[s.barBg, outlined && s.barOutlined]}>
+      <View style={[s.barFill, { width: `${Math.max(0, Math.min(1, value)) * 100}%`, backgroundColor: color }, outlined && { borderRadius: 0 }]} />
     </View>
   );
 }
@@ -110,4 +115,5 @@ const s = StyleSheet.create({
   },
   barBg: { height: 10, borderRadius: 5, backgroundColor: colors.line, overflow: 'hidden' },
   barFill: { height: 10, borderRadius: 5 },
+  barOutlined: { height: 14, borderRadius: 7, borderWidth: 2, borderColor: colors.ink, backgroundColor: colors.bg },
 });

@@ -24,12 +24,22 @@ export const colors = {
   sun: '#FFE0A3',
   danger: '#E57A8A',
 
+  // Anlam renkleri: uygulamanın her yerinde aynı anlam = aynı renk
+  actionYes: '#A3DBAE',   // onay / bitti (yeşil)
+  actionNo: '#F2B3B3',    // vazgeç / sil (kırmızı)
+  actionInfo: '#A9CCF0',  // kaydet / düzelt / okunan sayfa (mavi)
+  actionWarn: '#F7C99A',  // dikkat: geri alma işlemleri (turuncu)
+
   // Kitaplık
   caseFrame: '#E9C7A5',  // dış çerçeve
   caseBack: '#FCEBDA',   // raf arka zemini
   shelfBoard: '#D8AC84', // raf tahtası
+  woodFrame: '#E8B170',  // kitaplık dış çerçevesi (bal rengi ahşap)
+  woodBack: '#D8A46E',   // kitaplık arka paneli (kitaplar bu zeminde net durur)
+  woodShelf: '#EDC18B',  // raf tahtası
 
   overlay: 'rgba(75,63,92,0.45)',
+  scrim: 'rgba(75,63,92,0.38)', // açılır kartların arkasındaki perde
 };
 
 // Kitap renkleri. Yeni kitap eklendikçe sırayla dağıtılır.
